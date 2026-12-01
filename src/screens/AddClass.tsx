@@ -3,6 +3,7 @@ import { fileToText } from "../lib/extract";
 import { buildPrompt } from "../lib/prompt";
 import { parseDraft, type Draft } from "../lib/draft";
 import { saveDraft } from "../lib/store";
+import { askGemini, getGeminiKey } from "../lib/gemini";
 import { Review } from "./Review";
 
 type Step = "input" | "ai" | "review";
@@ -36,6 +37,25 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
     await navigator.clipboard.writeText(prompt);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const geminiKey = getGeminiKey();
+  const [asking, setAsking] = useState(false);
+  const runGemini = async () => {
+    if (!geminiKey) return;
+    setError(null);
+    setAsking(true);
+    try {
+      const answer = await askGemini(prompt, geminiKey);
+      const result = parseDraft(answer);
+      if (!result.ok) throw new Error(`Gemini's answer had a problem: ${result.error} Try again, or use copy-paste below.`);
+      setDraft(result.draft);
+      setStep("review");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAsking(false);
+    }
   };
 
   const checkReply = () => {
@@ -90,33 +110,53 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
         </section>
       )}
 
-      {step === "ai" && (
+      {step === "ai" && geminiKey && (
         <section className="card">
-          <h3>Free mode: let any chatbot read it</h3>
+          <h3>Let Gemini read it</h3>
+          <p className="muted small">Uses the Gemini key from Settings. Takes about 10–40 seconds.</p>
+          <button className="primary big" disabled={asking} onClick={() => void runGemini()}>
+            {asking ? "Reading the syllabus…" : "✨ Build my plan"}
+          </button>
+        </section>
+      )}
+
+      {step === "ai" && (
+        <section className={`card ${geminiKey ? "secondary" : ""}`}>
+          <h3>{geminiKey ? "Or do it by hand (copy-paste)" : "Let a free chatbot read it"}</h3>
+          <p className="muted small">
+            The app writes the message for you. You carry it to a chatbot and bring the answer back.
+          </p>
           <ol className="howto">
             <li>
               <button className="primary" onClick={() => void copyPrompt()}>
                 {copied ? "✓ Copied" : "Copy prompt"}
-              </button>{" "}
-              <span className="muted small">(instructions + your syllabus)</span>
+              </button>
+              <div className="muted small">This copies instructions + your syllabus as one message.</div>
             </li>
             <li>
-              Paste it into{" "}
-              <a href="https://chatgpt.com" target="_blank" rel="noreferrer">
-                ChatGPT
-              </a>
-              ,{" "}
-              <a href="https://claude.ai" target="_blank" rel="noreferrer">
-                Claude
-              </a>{" "}
-              or{" "}
+              Open{" "}
               <a href="https://gemini.google.com" target="_blank" rel="noreferrer">
                 Gemini
+              </a>
+              ,{" "}
+              <a href="https://chatgpt.com" target="_blank" rel="noreferrer">
+                ChatGPT
               </a>{" "}
-              and send it.
+              or{" "}
+              <a href="https://claude.ai" target="_blank" rel="noreferrer">
+                Claude
+              </a>
+              , paste it (Ctrl+V) and send.
             </li>
-            <li>Copy its whole answer and paste it below.</li>
+            <li>
+              It answers with code-looking text starting with <code>{'{"course"'}</code>. Copy the whole answer and paste it in the box below.
+            </li>
           </ol>
+          {!geminiKey && (
+            <p className="muted small">
+              Tip: add a free Gemini key in <a href="#/settings">Settings</a> and this becomes one click.
+            </p>
+          )}
           <details>
             <summary className="muted small">See the prompt</summary>
             <pre className="prompt-preview">{prompt}</pre>

@@ -5,7 +5,7 @@ import { courseProgress, DOABLE, examReadiness, labelFor, topicDone, totalWeeks,
 import { addHomework, deleteCourse, setActionDone, setGradedDone, setTopicDone, updateGraded } from "../lib/store";
 import { ProgressBar, SizeTag } from "../components/bits";
 
-export function ClassDetail({ semester, data, onBack }: { semester: Semester; data: CourseData; onBack: () => void }) {
+export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Semester; data: CourseData; onBack: () => void; onEdit: () => void }) {
   const { course, topics, actions, graded } = data;
   const progress = courseProgress(data);
   const weeks = totalWeeks(topics);
@@ -21,7 +21,12 @@ export function ClassDetail({ semester, data, onBack }: { semester: Semester; da
         ← Classes
       </button>
       <header className="card" style={{ borderTop: `4px solid ${course.color}` }}>
-        <h1>{course.code}</h1>
+        <div className="row space">
+          <h1>{course.code}</h1>
+          <button className="ghost" onClick={onEdit}>
+            ✎ Edit class
+          </button>
+        </div>
         <p className="muted">{course.title}</p>
         <ProgressBar pct={progress.pct} color={course.color} label="Course progress" />
         <p className="small">{progress.pct}% done</p>

@@ -11,7 +11,10 @@ const size = z.enum(["small", "medium", "big"]).catch("medium");
 const confidence = z.enum(["high", "medium", "low"]).catch("medium");
 const optNum = z.coerce.number().int().positive().nullable().catch(null);
 
+// `_id` is never sent by the AI. It's set when editing a saved class, so edits can
+// update the existing topic/item (and keep its ticks) instead of creating a new one.
 export const draftTopicSchema = z.object({
+  _id: z.string().optional(),
   title: z.string().min(1),
   week_start: optNum,
   week_end: optNum,
@@ -33,6 +36,7 @@ export const gradedTypes = [
 ] as const;
 
 export const draftGradedSchema = z.object({
+  _id: z.string().optional(),
   type: z.enum(gradedTypes).catch("other"),
   title: z.string().min(1),
   date: z

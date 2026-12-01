@@ -30,7 +30,21 @@ export function formatRanges(nums: number[]): string {
 
 const SIZES: Size[] = ["small", "medium", "big"];
 
-export function Review({ draft, onChange, onBack, onSave }: { draft: Draft; onChange: (d: Draft) => void; onBack: () => void; onSave: () => Promise<void> }) {
+export function Review({
+  draft,
+  onChange,
+  onBack,
+  onSave,
+  saveLabel = "Looks good, save class",
+  backLabel = "← Back",
+}: {
+  draft: Draft;
+  onChange: (d: Draft) => void;
+  onBack: () => void;
+  onSave: () => Promise<void>;
+  saveLabel?: string;
+  backLabel?: string;
+}) {
   const [tab, setTab] = useState<"topics" | "graded">("topics");
   const [saving, setSaving] = useState(false);
 
@@ -95,9 +109,31 @@ export function Review({ draft, onChange, onBack, onSave }: { draft: Draft; onCh
                   ✕
                 </button>
               </div>
-              <div className="muted small">
-                {t.week_start ? `Week ${t.week_start}${t.week_end && t.week_end !== t.week_start ? `–${t.week_end}` : ""}` : "No week"}
-                {t.source && <> · from: "{t.source}"</>}
+              <div className="row wrap small">
+                <label>
+                  Week
+                  <input
+                    type="number"
+                    min={1}
+                    className="narrow"
+                    value={t.week_start ?? ""}
+                    onChange={(e) => {
+                      const w = e.target.value ? Number(e.target.value) : null;
+                      setTopic(i, { week_start: w, week_end: w && t.week_end && t.week_end >= w ? t.week_end : w });
+                    }}
+                  />
+                </label>
+                <label>
+                  to week
+                  <input
+                    type="number"
+                    min={1}
+                    className="narrow"
+                    value={t.week_end ?? ""}
+                    onChange={(e) => setTopic(i, { week_end: e.target.value ? Number(e.target.value) : null })}
+                  />
+                </label>
+                {t.source && <span className="muted grow">from: "{t.source}"</span>}
               </div>
               <label className="small">
                 Steps (one per line)
@@ -110,6 +146,19 @@ export function Review({ draft, onChange, onBack, onSave }: { draft: Draft; onCh
             </li>
           ))}
         </ol>
+      )}
+      {tab === "topics" && (
+        <button
+          className="ghost"
+          onClick={() =>
+            onChange({
+              ...draft,
+              topics: [...draft.topics, { title: "New topic", week_start: null, week_end: null, size: "medium", actions: [], source: "", confidence: "high" }],
+            })
+          }
+        >
+          + Add topic
+        </button>
       )}
 
       {tab === "graded" && (
@@ -170,7 +219,7 @@ export function Review({ draft, onChange, onBack, onSave }: { draft: Draft; onCh
 
       <div className="row space sticky-actions">
         <button className="ghost" onClick={onBack}>
-          ← Back
+          {backLabel}
         </button>
         <button
           className="primary"
@@ -180,7 +229,7 @@ export function Review({ draft, onChange, onBack, onSave }: { draft: Draft; onCh
             await onSave();
           }}
         >
-          {saving ? "Saving…" : "Looks good, save class"}
+          {saving ? "Saving…" : saveLabel}
         </button>
       </div>
     </section>

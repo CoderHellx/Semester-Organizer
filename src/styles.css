@@ -153,6 +153,9 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; }
 .howto li { margin: 8px 0; }
 .prompt-preview { white-space: pre-wrap; font-size: 0.75rem; max-height: 240px; overflow: auto; background: var(--bg); padding: 10px; border-radius: 8px; }
 .add-class textarea { margin: 10px 0; }
+.add-class section + section { margin-top: 14px; }
+.card.secondary { opacity: 0.92; }
+code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
 
 /* review */
 .tabs { display: flex; gap: 6px; margin: 16px 0 10px; }

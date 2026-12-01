@@ -6,6 +6,7 @@ import { Classes } from "./screens/Classes";
 import { AddClass } from "./screens/AddClass";
 import { ClassDetail } from "./screens/ClassDetail";
 import { Settings } from "./screens/Settings";
+import { EditClass } from "./screens/EditClass";
 
 /** Tiny hash router: #/now, #/classes, #/add, #/class/<id>, #/settings. Keeps the browser back button working. */
 function useRoute(): [string[], (path: string) => void] {
@@ -33,7 +34,14 @@ export default function App() {
     body = <AddClass semesterId={semester.id} onDone={(id) => go(`class/${id}`)} onCancel={() => go("classes")} />;
   } else if (page === "class") {
     const c = courses.find((d) => d.course.id === param);
-    body = c ? <ClassDetail semester={semester} data={c} onBack={() => go("classes")} /> : <p>Class not found.</p>;
+    body = c ? (
+      <ClassDetail semester={semester} data={c} onBack={() => go("classes")} onEdit={() => go(`edit/${c.course.id}`)} />
+    ) : (
+      <p>Class not found.</p>
+    );
+  } else if (page === "edit") {
+    const c = courses.find((d) => d.course.id === param);
+    body = c ? <EditClass key={c.course.id} data={c} onDone={() => go(`class/${c.course.id}`)} /> : <p>Class not found.</p>;
   } else if (page === "classes") {
     body = <Classes data={courses} onOpen={(id) => go(`class/${id}`)} onAdd={() => go("add")} />;
   } else if (page === "settings") {
@@ -42,7 +50,7 @@ export default function App() {
     body = <Now semester={semester} data={courses} onAddClass={() => go("add")} />;
   }
 
-  const tab = page === "class" || page === "add" ? "classes" : page;
+  const tab = page === "class" || page === "add" || page === "edit" ? "classes" : page;
   return (
     <div className="app">
       <nav className="topbar">

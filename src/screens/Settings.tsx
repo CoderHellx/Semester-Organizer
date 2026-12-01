@@ -1,6 +1,105 @@
 import { useState } from "react";
 import type { Semester } from "../lib/db";
 import { archiveSemester, exportAll, importAll, updateSemester, type Backup } from "../lib/store";
+import { getGeminiKey, getGeminiModel, listGeminiModels, setGeminiKey, setGeminiModel } from "../lib/gemini";
+
+function GeminiSettings() {
+  const [saved, setSaved] = useState(getGeminiKey());
+  const [input, setInput] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState(getGeminiModel() ?? "");
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Check the key by listing the models it can use; also picks the best model.
+  const check = async (key: string) => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const list = await listGeminiModels(key);
+      if (!list.length) throw new Error("This key works but has no usable Gemini text models.");
+      setGeminiKey(key);
+      setSaved(key);
+      setInput("");
+      setModels(list);
+      const keep = model && list.includes(model) ? model : list[0];
+      setModel(keep);
+      setGeminiModel(keep);
+      setStatus("✓ Key works. Adding a class is now one click.");
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <h3>AI: your own Gemini key (optional)</h3>
+      <p className="muted small">
+        With a key, "Add class" reads the syllabus in one click instead of copy-paste. Get a free key at{" "}
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+          aistudio.google.com/apikey
+        </a>
+        . It's saved only in this browser and sent only to Google. Note: on Google's free tier, prompts may be used to improve their products.
+      </p>
+      {saved ? (
+        <>
+          <p className="small">
+            Key saved: <code>…{saved.slice(-4)}</code>
+          </p>
+          {models.length > 0 && (
+            <label>
+              Model
+              <select
+                value={model}
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  setGeminiModel(e.target.value);
+                }}
+              >
+                {models.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="row wrap">
+            <button className="ghost" disabled={busy} onClick={() => void check(saved)}>
+              {busy ? "Checking…" : models.length ? "Re-check key" : "Check key & choose model"}
+            </button>
+            <button
+              className="ghost"
+              onClick={() => {
+                setGeminiKey(null);
+                setGeminiModel(null);
+                setSaved(null);
+                setModels([]);
+                setStatus("Key removed.");
+              }}
+            >
+              Remove key
+            </button>
+          </div>
+        </>
+      ) : (
+        <form
+          className="row wrap"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (input.trim()) void check(input.trim());
+          }}
+        >
+          <input className="grow" type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Paste your Gemini API key" />
+          <button className="primary" type="submit" disabled={busy || !input.trim()}>
+            {busy ? "Checking…" : "Save key"}
+          </button>
+        </form>
+      )}
+      {status && <p className="small">{status}</p>}
+    </section>
+  );
+}
 
 export function Settings({ semester }: { semester: Semester }) {
   const [msg, setMsg] = useState<string | null>(null);
@@ -40,6 +139,8 @@ export function Settings({ semester }: { semester: Semester }) {
           <input type="date" value={semester.startDate} onChange={(e) => e.target.value && void updateSemester(semester.id, { startDate: e.target.value })} />
         </label>
       </section>
+
+      <GeminiSettings />
 
       <section className="card">
         <h3>Backup</h3>

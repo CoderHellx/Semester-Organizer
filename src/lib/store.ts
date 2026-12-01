@@ -112,6 +112,121 @@ export async function saveDraft(draft: Draft, semesterId: string): Promise<strin
   return courseId;
 }
 
+// ---------- editing a saved class ----------
+
+/** Turn a saved class back into a Draft so the same review screen can edit it. */
+export function courseToDraft({ course, topics, actions, graded }: CourseData): Draft {
+  const topicNum = new Map(topics.map((t, i) => [t.id, i + 1]));
+  return {
+    course: { code: course.code, title: course.title },
+    topics: topics.map((t) => ({
+      _id: t.id,
+      title: t.title,
+      week_start: t.weekStart,
+      week_end: t.weekEnd,
+      size: t.size,
+      actions: actions.filter((a) => a.topicId === t.id).map((a) => a.title),
+      source: t.source,
+      confidence: t.confidence,
+    })),
+    graded: graded.map((g) => ({
+      _id: g.id,
+      type: g.type,
+      title: g.title,
+      date: g.date,
+      week: g.week,
+      weight: g.weight,
+      covers: g.covers.map((id) => topicNum.get(id)).filter((n): n is number => n !== undefined),
+      size: g.size,
+      source: g.source,
+      confidence: g.confidence,
+    })),
+    warnings: course.warnings,
+  };
+}
+
+/**
+ * Save an edited class without losing progress:
+ * topics/items with an `_id` are updated (ticks kept), new ones are added,
+ * removed ones are deleted. Steps keep their tick if their text didn't change.
+ */
+export async function updateCourseFromDraft(courseId: string, draft: Draft) {
+  await db.transaction("rw", [db.courses, db.topics, db.actions, db.graded], async () => {
+    const oldTopics = await db.topics.where("courseId").equals(courseId).toArray();
+    const oldActions = await db.actions.where("courseId").equals(courseId).toArray();
+    const oldGraded = await db.graded.where("courseId").equals(courseId).toArray();
+
+    await db.courses.update(courseId, { code: draft.course.code.trim() || "Untitled", title: draft.course.title.trim() });
+
+    // Topics
+    const topicIds = draft.topics.map((t) => (t._id && oldTopics.some((o) => o.id === t._id) ? t._id : uid()));
+    const keptTopics = new Set(topicIds);
+    for (const old of oldTopics) {
+      if (!keptTopics.has(old.id)) {
+        await db.actions.where("topicId").equals(old.id).delete();
+        await db.topics.delete(old.id);
+      }
+    }
+    for (const [i, t] of draft.topics.entries()) {
+      const id = topicIds[i];
+      const old = oldTopics.find((o) => o.id === id);
+      await db.topics.put({
+        id,
+        courseId,
+        idx: i,
+        title: t.title.trim(),
+        weekStart: t.week_start,
+        weekEnd: t.week_end ?? t.week_start,
+        size: t.size,
+        done: old?.done ?? false,
+        source: old?.source ?? t.source,
+        confidence: "high", // a human checked it
+      });
+
+      // Steps: match by text so unchanged steps keep their tick.
+      const pool = oldActions.filter((a) => a.topicId === id);
+      const titles = t.actions.map((a) => a.trim()).filter(Boolean);
+      const used = new Set<string>();
+      for (const [j, title] of titles.entries()) {
+        const match = pool.find((a) => !used.has(a.id) && a.title === title);
+        if (match) {
+          used.add(match.id);
+          await db.actions.update(match.id, { idx: j });
+        } else {
+          await db.actions.add({ id: uid(), courseId, topicId: id, idx: j, title, done: false, skipUntil: null, skipCount: 0 });
+        }
+      }
+      await db.actions.bulkDelete(pool.filter((a) => !used.has(a.id)).map((a) => a.id));
+    }
+
+    // Graded work
+    const keptGraded = new Set<string>();
+    for (const [i, g] of draft.graded.entries()) {
+      const old = g._id ? oldGraded.find((o) => o.id === g._id) : undefined;
+      const id = old?.id ?? uid();
+      keptGraded.add(id);
+      await db.graded.put({
+        id,
+        courseId,
+        idx: i,
+        type: g.type,
+        title: g.title.trim(),
+        date: g.date,
+        week: g.week,
+        weight: g.weight,
+        covers: g.covers.filter((n) => n >= 1 && n <= topicIds.length).map((n) => topicIds[n - 1]),
+        size: g.size,
+        done: old?.done ?? false,
+        skipUntil: old?.skipUntil ?? null,
+        skipCount: old?.skipCount ?? 0,
+        source: old?.source ?? g.source,
+        confidence: "high",
+      });
+    }
+    await db.graded.bulkDelete(oldGraded.filter((o) => !keptGraded.has(o.id)).map((o) => o.id));
+  });
+}
+
 // ---------- ticking things off ----------
 
 export async function setActionDone(id: string, done: boolean) {
