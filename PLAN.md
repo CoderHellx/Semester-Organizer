@@ -60,6 +60,25 @@ Students set up planners by hand, typing every homework, exam and topic, and mos
 - **Homework has a count but no dates** ("Homeworks × 3"). The app creates undated placeholders ("HW 1, HW 2, HW 3"), and the user adds dates as each one is announced.
 - STARS pages have a very regular layout, so a **rule-based STARS importer** could get topics and grading with no AI at all, leaving the AI to only write the actions. Planned for v0.2.
 
+### Tested on syllabi from other universities (Dec 2026)
+
+7 public syllabi: Purdue (Calc I, Global History), UT Dallas (Calc I), Utah (Calc I), Berkeley (Calc I), Clarendon College (History), MIT OCW (6.001). Five were PDFs and two were web pages. Problems found and fixed:
+
+| Problem | Example | Fix |
+|---|---|---|
+| PDF reader split words and numbers | "September 1 7", "Octo ber" | Join PDF text pieces by their position on the page |
+| Web page menus mixed into the text | MIT OCW sidebar | Drop nav/header/footer and use `<main>` when present |
+| Table rows broken across lines | "L3 / Recursion / Problem set 1 due" on 3 lines | One line per row: `L3 \| Recursion \| Problem set 1 due` |
+| PDFs served with a wrong extension | UT Dallas link has no .pdf | Detect PDFs by their first bytes |
+| Dates without a year | "Aug 22", "08/26" | The prompt now includes the semester name and start date |
+| Grades in points | Clarendon: 100 pts out of 500 | Prompt: convert points to % |
+| Exams over a date range or TBD | "Exam 1 (Sep 23 - Sep 26)", "Exam 3: TBD" | Prompt: use the first day, warn on TBD |
+| No topic names | Purdue History: every class is "Lecture." | Prompt: build topics from readings or exam units |
+| Recurring work | "HW due every Friday", "weekly quizzes" | Prompt: one entry per occurrence, dates computed from the pattern |
+| Session-numbered schedules | MIT "L1, R1, L2…" with "(cont.)" | Prompt: merge "(cont.)", estimate weeks or leave them empty |
+
+Still to check: the improved prompt's real answers from Gemini/ChatGPT on these files.
+
 ## 5. Screens
 
 1. **Classes:** a list of classes with a progress bar each. "+ Add class" and "New semester" (archives the current term).

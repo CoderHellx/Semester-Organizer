@@ -40,12 +40,16 @@ export const draftGradedSchema = z.object({
   type: z.enum(gradedTypes).catch("other"),
   title: z.string().min(1),
   date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
+    .preprocess(
+      // tolerate "2025-9-5" → "2025-09-05"
+      (v) => (typeof v === "string" ? v.trim().replace(/^(\d{4})-(\d{1,2})-(\d{1,2})$/, (_, y, m, d) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`) : v),
+      z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    )
     .catch(null),
   week: optNum,
-  weight: z.coerce.number().min(0).max(100).nullable().catch(null),
+  weight: z
+    .preprocess((v) => (typeof v === "string" ? v.replace(/%/g, "").trim() : v), z.coerce.number().min(0).max(100).nullable())
+    .catch(null),
   covers: z.array(z.coerce.number().int().positive()).default([]), // 1-based topic numbers
   size,
   source: z.string().default(""),

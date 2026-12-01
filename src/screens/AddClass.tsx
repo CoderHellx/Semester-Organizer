@@ -3,12 +3,13 @@ import { fileToText } from "../lib/extract";
 import { buildPrompt } from "../lib/prompt";
 import { parseDraft, type Draft } from "../lib/draft";
 import { saveDraft } from "../lib/store";
+import type { Semester } from "../lib/db";
 import { askGemini, getGeminiKey } from "../lib/gemini";
 import { Review } from "./Review";
 
 type Step = "input" | "ai" | "review";
 
-export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string; onDone: (courseId: string) => void; onCancel: () => void }) {
+export function AddClass({ semester, onDone, onCancel }: { semester: Semester; onDone: (courseId: string) => void; onCancel: () => void }) {
   const [step, setStep] = useState<Step>("input");
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -32,7 +33,7 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
     }
   };
 
-  const prompt = buildPrompt(text);
+  const prompt = buildPrompt(text, { semesterName: semester.name, startDate: semester.startDate });
   const copyPrompt = async () => {
     await navigator.clipboard.writeText(prompt);
     setCopied(true);
@@ -183,7 +184,7 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
           onChange={setDraft}
           onBack={() => setStep("ai")}
           onSave={async () => {
-            const id = await saveDraft(draft, semesterId);
+            const id = await saveDraft(draft, semester.id);
             onDone(id);
           }}
         />

@@ -31,7 +31,7 @@ export default function App() {
 
   let body;
   if (page === "add") {
-    body = <AddClass semesterId={semester.id} onDone={(id) => go(`class/${id}`)} onCancel={() => go("classes")} />;
+    body = <AddClass semester={semester} onDone={(id) => go(`class/${id}`)} onCancel={() => go("classes")} />;
   } else if (page === "class") {
     const c = courses.find((d) => d.course.id === param);
     body = c ? (
