@@ -43,7 +43,7 @@ export default function App() {
     const c = courses.find((d) => d.course.id === param);
     body = c ? <EditClass key={c.course.id} data={c} onDone={() => go(`class/${c.course.id}`)} /> : <p>Class not found.</p>;
   } else if (page === "classes") {
-    body = <Classes data={courses} onOpen={(id) => go(`class/${id}`)} onAdd={() => go("add")} />;
+    body = <Classes semester={semester} data={courses} onOpen={(id) => go(`class/${id}`)} onAdd={() => go("add")} />;
   } else if (page === "settings") {
     body = <Settings semester={semester} />;
   } else {
