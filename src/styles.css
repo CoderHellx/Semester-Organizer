@@ -181,3 +181,14 @@ code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 0
   .top-item h2 { font-size: 1.3rem; }
   .topbar { justify-content: center; }
 }
+
+/* Grades */
+input.score { width: 76px; text-align: right; }
+input.score.bad { border-color: var(--danger); }
+.grade-card { margin: 12px 0; }
+.grade-card h3 { margin-top: 0; }
+.grade-card .big-num { font-size: 1.8rem; font-weight: 700; }
+.grade-range { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--border); margin: 6px 0; }
+.grade-range .open { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--muted) 35%, transparent) 0 4px, transparent 4px 8px); }
+.grade-card .target { align-items: center; gap: 6px; }
+.grade-card .target input { width: 64px; }

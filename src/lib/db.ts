@@ -72,6 +72,8 @@ export interface Graded {
   covers: string[]; // topic ids this exam/quiz covers
   size: Size;
   done: boolean;
+  /** Your result in % ("45/50" is stored as 90). Missing/null until you enter it. */
+  score?: number | null;
   skipUntil: number | null;
   skipCount: number;
   source: string;

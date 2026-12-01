@@ -217,6 +217,7 @@ export async function updateCourseFromDraft(courseId: string, draft: Draft) {
         covers: g.covers.filter((n) => n >= 1 && n <= topicIds.length).map((n) => topicIds[n - 1]),
         size: g.size,
         done: old?.done ?? false,
+        score: old?.score ?? null, // editing the class keeps your scores
         skipUntil: old?.skipUntil ?? null,
         skipCount: old?.skipCount ?? 0,
         source: old?.source ?? g.source,
@@ -265,6 +266,11 @@ export async function unskipItem(kind: "action" | "graded", id: string) {
 
 export async function updateGraded(id: string, changes: Partial<Graded>) {
   await db.graded.update(id, changes);
+}
+
+/** Save your result. Getting a score back means it's handed in, so it's also ticked done. */
+export async function setGradedScore(id: string, score: number | null) {
+  await db.graded.update(id, score === null ? { score } : { score, done: true, skipUntil: null });
 }
 
 export async function addHomework(courseId: string, title: string, date: string | null) {

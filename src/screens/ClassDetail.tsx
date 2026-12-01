@@ -1,8 +1,9 @@
 import { useState } from "react";
-import type { Semester } from "../lib/db";
+import type { Course, Graded, Semester } from "../lib/db";
 import { dueOf, formatDue } from "../lib/dates";
 import { courseProgress, DOABLE, examReadiness, labelFor, topicDone, totalWeeks, type CourseData } from "../lib/priority";
-import { addHomework, deleteCourse, setActionDone, setGradedDone, setTopicDone, updateGraded } from "../lib/store";
+import { addHomework, deleteCourse, setActionDone, setGradedDone, setGradedScore, setTopicDone, updateGraded } from "../lib/store";
+import { formatPct, gradeSummary, neededAverage, parseScore } from "../lib/grades";
 import { ProgressBar, SizeTag } from "../components/bits";
 
 export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Semester; data: CourseData; onBack: () => void; onEdit: () => void }) {
@@ -39,6 +40,8 @@ export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Seme
           </details>
         )}
       </header>
+
+      <GradeCard course={course} graded={graded} />
 
       {exams.length > 0 && (
         <section>
@@ -123,6 +126,7 @@ export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Seme
                 {g.title} <span className="muted small">· {labelFor(g.type)}{g.weight != null ? ` · ${Math.round(g.weight * 10) / 10}%` : ""}</span>
               </span>
               <input type="date" value={g.date ?? ""} onChange={(e) => void updateGraded(g.id, { date: e.target.value || null })} aria-label={`Due date of ${g.title}`} />
+              <ScoreInput key={`${g.id}:${g.score ?? ""}`} item={g} />
             </li>
           ))}
         </ul>
@@ -147,6 +151,7 @@ export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Seme
       {others.length > 0 && (
         <section>
           <h3>Exams & other grades</h3>
+          <p className="muted small">Got a result back? Type it in the score box, like 87 or 45/50.</p>
           <ul className="plain-list">
             {others.map((g) => (
               <li key={g.id}>
@@ -157,6 +162,7 @@ export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Seme
                   · {labelFor(g.type)}
                   {g.weight != null ? ` · ${g.weight}%` : ""} · {formatDue(dueOf(g, semester.startDate, weeks))}
                 </span>
+                <ScoreInput key={`${g.id}:${g.score ?? ""}`} item={g} />
               </li>
             ))}
           </ul>
@@ -175,5 +181,101 @@ export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Seme
         Delete class
       </button>
     </div>
+  );
+}
+
+/**
+ * A small box for your result. You type freely ("45/50"); it's only saved when you
+ * leave the box or press Enter. The parent gives it a `key` that includes the saved
+ * score, so React re-creates it (with fresh text) whenever the score changes.
+ */
+function ScoreInput({ item }: { item: Graded }) {
+  const [text, setText] = useState(item.score != null ? formatPct(item.score) : "");
+  const [bad, setBad] = useState(false);
+  const save = () => {
+    const v = parseScore(text);
+    if (v === "invalid") return setBad(true);
+    setBad(false);
+    if (v !== (item.score ?? null)) void setGradedScore(item.id, v);
+  };
+  return (
+    <input
+      className={`score ${bad ? "bad" : ""}`}
+      value={text}
+      placeholder="score"
+      inputMode="decimal"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === "Enter" && save()}
+      aria-label={`Your score for ${item.title}`}
+      title={bad ? "Type a percent (87) or points (45/50)" : "Your score: 87, 87% or 45/50"}
+    />
+  );
+}
+
+/** "How am I doing?": average so far, best/worst case, and what you need for a target. */
+function GradeCard({ course, graded }: { course: Course; graded: Graded[] }) {
+  const key = `target:${course.id}`;
+  const [target, setTarget] = useState(() => {
+    try {
+      return Number(localStorage.getItem(key)) || 70;
+    } catch {
+      return 70;
+    }
+  });
+  const s = gradeSummary(graded);
+  if (s.totalWeight === 0) return null; // the syllabus had no weights, nothing to compute
+
+  const need = neededAverage(s, target);
+  const remaining = Math.round((s.totalWeight - s.scoredWeight) * 10) / 10;
+  const changeTarget = (v: number) => {
+    setTarget(v);
+    try {
+      localStorage.setItem(key, String(v));
+    } catch {
+      /* private window: just don't remember it */
+    }
+  };
+
+  return (
+    <section className="card grade-card">
+      <h3>Grade</h3>
+      {s.average === null ? (
+        <p className="muted small">No scores yet. When you get a result back, type it in the score box next to it below (like 87 or 45/50).</p>
+      ) : (
+        <>
+          <p>
+            <span className="big-num">{formatPct(s.average)}</span>{" "}
+            <span className="muted small">average on the {formatPct(s.scoredWeight)} of the grade you've got back</span>
+          </p>
+          <div className="grade-range" aria-label={`Course grade between ${formatPct(s.min)} and ${formatPct(s.max)}`}>
+            <div className="sure" style={{ width: `${Math.min(100, s.min)}%`, background: course.color }} />
+            <div className="open" style={{ width: `${Math.max(0, Math.min(100, s.max) - Math.min(100, s.min))}%` }} />
+          </div>
+          <p className="small muted">
+            Course grade: at least {formatPct(s.min)} already earned, at most {formatPct(s.max)} if you ace the rest.
+          </p>
+        </>
+      )}
+      <div className="row wrap small target">
+        To finish with
+        <input type="number" min={0} max={100} value={target} onChange={(e) => changeTarget(Number(e.target.value))} aria-label="Target course grade" />%
+        <span>
+          {need === null
+            ? `: everything is scored, your grade is ${formatPct(s.min)}.`
+            : need <= 0
+              ? ": you already have it, even with 0 on the rest. 🎉"
+              : need > 100
+                ? `: out of reach. Even 100% on the remaining ${remaining}% gives ${formatPct(s.max)}.`
+                : `you need about ${formatPct(need)} on the remaining ${remaining}% of the grade.`}
+        </span>
+      </div>
+      {Math.abs(s.totalWeight - 100) > 0.5 && (
+        <p className="small muted">⚠️ The weights add up to {formatPct(s.totalWeight)}, not 100%, so these numbers are scaled. Fix the weights with ✎ Edit class.</p>
+      )}
+      {s.unweighted > 0 && (
+        <p className="small muted">⚠️ {s.unweighted} scored item(s) have no weight, so they don't count yet. Give them one with ✎ Edit class.</p>
+      )}
+    </section>
   );
 }

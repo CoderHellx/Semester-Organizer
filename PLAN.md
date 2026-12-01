@@ -142,7 +142,7 @@ The highest score goes to "Now." Big items are always split into actions, so the
 
 - ✅ **v0.1 (MVP):** add a class from a syllabus with copy-paste AI, review screen, Now view, checkboxes, progress bars, local storage, stuck/skip, exam readiness bars, backup export/import, "New semester" archive.
 - ✅ **v0.2:** edit saved classes, own Gemini key (with retry and model fallback when Gemini is busy), next-exam countdown on class cards, Undo after Done, `.ics` calendar export, catch-up mode.
-- **v0.3:** test the prompt on syllabi from other universities, share a single class as a file, lecture slides to refine topics.
+- **v0.3:** ✅ scores and grade calculator (average so far, best/worst case, what you need for a target grade), ✅ tested on syllabi from other universities, share a single class as a file, lecture slides to refine topics.
 - **Later:** in-browser model, optional time estimates, a community library of class plans.
 
 ## 10. Open questions

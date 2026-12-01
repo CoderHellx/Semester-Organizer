@@ -2,6 +2,7 @@ import type { Semester } from "../lib/db";
 import { daysUntil, dueOf } from "../lib/dates";
 import { courseProgress, totalWeeks, type CourseData } from "../lib/priority";
 import { ProgressBar } from "../components/bits";
+import { formatPct, gradeSummary } from "../lib/grades";
 
 /**
  * Finds the soonest exam/quiz of one class that hasn't happened yet.
@@ -45,12 +46,15 @@ export function Classes({ semester, data, onOpen, onAdd }: { semester: Semester;
         {data.map((d) => {
           const p = courseProgress(d);
           const exam = nextExam(d, semester.startDate);
+          const grade = gradeSummary(d.graded).average; // null until you enter a score
           return (
             <button key={d.course.id} className="card class-card" onClick={() => onOpen(d.course.id)} style={{ borderTop: `4px solid ${d.course.color}` }}>
               <strong>{d.course.code}</strong>
               <span className="muted small">{d.course.title}</span>
               <ProgressBar pct={p.pct} color={d.course.color} />
-              <span className="small">{p.pct}% done</span>
+              <span className="small">
+                {p.pct}% done{grade !== null && ` · grade so far ${formatPct(grade)}`}
+              </span>
               {/* `exam && (...)` means: only show this part if there is an upcoming exam */}
               {exam && (
                 <span className="small muted">
