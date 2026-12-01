@@ -4,7 +4,7 @@ import { archiveSemester, exportAll, importAll, updateSemester, type Backup } fr
 import { activeProvider, getKey, getModel, listModels, PROVIDERS, setActiveProvider, setKey, setModel, type ProviderId } from "../lib/ai";
 import { useSemesterData } from "../lib/store";
 import { buildIcs } from "../lib/ics";
-import { appLink, pack, saveFile, shareOrCopy } from "../lib/share";
+import { isBackup, saveFile } from "../lib/share";
 import { canInstall, enableReminders, install, isInstalled, isIos, onPwaChange, remindersSupported } from "../lib/pwa";
 
 /** Install as an app (home screen icon, works offline) and background reminders. */
@@ -47,31 +47,6 @@ function AppCard() {
       ) : (
         <p className="muted small">This browser can't send reminders by itself. Use "Add dates to your calendar" below: the file includes alerts the day before each deadline and a week before each exam.</p>
       )}
-    </section>
-  );
-}
-
-/** One link that carries all your data to your phone or another computer. */
-function TransferCard() {
-  const [msg, setMsg] = useState<string | null>(null);
-  return (
-    <section className="card">
-      <h3>Move to another device</h3>
-      <p className="muted small">
-        Makes a link that holds all your classes, ticks and scores. Open it on your phone or other computer to copy everything there. There is no
-        live sync: after changing things, make a new link. Send it only to yourself.
-      </p>
-      <button
-        className="ghost"
-        onClick={async () => {
-          const link = appLink(`transfer/${await pack(await exportAll())}`);
-          const how = await shareOrCopy("My Semester Organizer data", link);
-          setMsg(how === "copied" ? "✓ Link copied. Send it to yourself (e.g. email or a note) and open it on the other device." : "✓ Shared.");
-        }}
-      >
-        Copy transfer link
-      </button>
-      {msg && <p className="small">{msg}</p>}
     </section>
   );
 }
@@ -226,22 +201,35 @@ function AiSettings() {
 export function Settings({ semester }: { semester: Semester }) {
   const [msg, setMsg] = useState<string | null>(null);
 
-  const download = async () => {
-    const data = await exportAll();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `semester-organizer-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  // Share sheet with the file where the browser supports it (phones, Chrome on Windows), otherwise a download.
+  const sendData = async () => {
+    const name = `semester-organizer-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([JSON.stringify(await exportAll())], name, { type: "application/json" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "Semester Organizer data" });
+        return setMsg("✓ Sent. On the other device: Settings → Load data from a file.");
+      } catch {
+        /* share sheet closed: fall back to downloading */
+      }
+    }
+    saveFile(name, await file.text(), "application/json");
+    setMsg(`✓ Saved "${name}" to your downloads. Send it to yourself, then on the other device: Settings → Load data from a file.`);
   };
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
-    if (!confirm("Importing replaces everything currently in the app. Continue?")) return;
+    if (!confirm("Loading replaces everything currently in the app on this device. Continue?")) return;
     try {
-      await importAll(JSON.parse(await file.text()) as Backup);
-      setMsg("Backup imported.");
+      let data: unknown;
+      try {
+        data = JSON.parse(await file.text());
+      } catch {
+        throw new Error("This isn't a Semester Organizer data file.");
+      }
+      if (!isBackup(data)) throw new Error("This isn't a Semester Organizer data file. (A shared class goes in Classes → + Add class.)");
+      await importAll(data as Backup);
+      setMsg(`✓ Loaded ${data.courses.length} class(es).`);
     } catch (e) {
       setMsg(`Import failed: ${(e as Error).message}`);
     }
@@ -268,18 +256,20 @@ export function Settings({ semester }: { semester: Semester }) {
 
       <CalendarExport semesterId={semester.id} />
 
-      <TransferCard />
-
       <section className="card">
-        <h3>Backup</h3>
-        <p className="muted small">Your data lives only in this browser. Download a backup now and then, or to move to another device.</p>
+        <h3>Move to your phone / backup</h3>
+        <p className="muted small">
+          Your data lives only in this browser. To use it on your phone or another computer, send yourself a data file (WhatsApp to yourself, email or
+          Google Drive), then on the other device open the app and tap <strong>Load data from a file</strong>. Loading replaces what's there.
+          The devices don't stay in sync, so use one of them day to day. The file also works as a backup.
+        </p>
         <div className="row wrap">
-          <button className="ghost" onClick={() => void download()}>
-            Download backup
+          <button className="primary" onClick={() => void sendData()}>
+            Send my data
           </button>
           <label className="ghost file-btn">
-            Import backup
-            <input type="file" accept=".json" hidden onChange={(e) => void upload(e.target.files?.[0])} />
+            Load data from a file
+            <input type="file" accept=".json,application/json,text/plain" hidden onChange={(e) => void upload(e.target.files?.[0])} />
           </label>
         </div>
         {msg && <p className="small">{msg}</p>}

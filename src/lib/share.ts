@@ -16,7 +16,8 @@ export interface ClassShare {
   draft: Draft;
 }
 
-/** The class plan without anything personal: no ticks, no scores, no ids. */
+/** The class plan without anything personal (no ticks, scores or ids) and without the
+ *  syllabus quotes ("source"), which are the bulkiest part and make links too long. */
 export function classShare(data: CourseData): ClassShare {
   const d = courseToDraft(data);
   return {
@@ -25,8 +26,8 @@ export function classShare(data: CourseData): ClassShare {
     version: 1,
     draft: {
       ...d,
-      topics: d.topics.map(({ _id, ...t }) => t),
-      graded: d.graded.map(({ _id, ...g }) => g),
+      topics: d.topics.map(({ _id, source, ...t }) => ({ ...t, source: "" })),
+      graded: d.graded.map(({ _id, source, ...g }) => ({ ...g, source: "" })),
     },
   };
 }

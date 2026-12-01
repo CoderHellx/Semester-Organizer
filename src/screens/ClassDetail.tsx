@@ -319,8 +319,14 @@ function ShareButton({ data }: { data: CourseData }) {
             <button
               className="primary"
               onClick={async () => {
-                const how = await shareOrCopy(`${name} plan`, appLink(`import/${await pack(share)}`));
-                setMsg(how === "copied" ? "✓ Link copied. Send it to your classmates." : "✓ Shared.");
+                const link = appLink(`import/${await pack(share)}`);
+                // Very long links get cut off or don't open in some chat apps: suggest the file instead.
+                const long = link.length > 6000;
+                const how = await shareOrCopy(`${name} plan`, link);
+                setMsg(
+                  (how === "copied" ? "✓ Link copied. Send it to your classmates." : "✓ Shared.") +
+                    (long ? " This class is big, so the link is long and may not open everywhere. If it doesn't, send the file instead." : ""),
+                );
               }}
             >
               Share link
