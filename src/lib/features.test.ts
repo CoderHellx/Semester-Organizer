@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pack, readClassShare, unpack } from "./share";
+import { backupToCode, codeToBackup, pack, readClassShare, unpack } from "./share";
 import { mergeRefined, buildRefinePrompt } from "./refine";
 import { pptxXmlToText } from "./extract";
 import { parseDraft, type Draft } from "./draft";
@@ -22,6 +22,24 @@ describe("sharing", () => {
     const packed = await pack({ app: "semester-organizer", kind: "class", version: 1, draft: plan });
     expect(packed).toMatch(/^[\w-]+$/); // only URL-safe characters, no "/" (the router splits on it)
     expect(readClassShare(await unpack(packed))?.course.code).toBe("EEE 391");
+  });
+
+  it("moves all data as a short text code, even if a chat app wraps it", async () => {
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const backup = {
+      app: "semester-organizer" as const, version: 1 as const, exportedAt: "2026-12-01T00:00:00Z",
+      semesters: [{ id: uuid(1), name: "2026 Fall", startDate: "2026-09-14", archived: false, createdAt: 0 }],
+      courses: [{ id: uuid(2), semesterId: uuid(1), code: "EEE 391", title: "", color: "#000", warnings: [], createdAt: 0 }],
+      topics: [{ id: uuid(3), courseId: uuid(2), idx: 0, title: "Sinusoids", weekStart: 1, weekEnd: 1, size: "small" as const, done: true, source: "", confidence: "high" as const }],
+      actions: [{ id: uuid(4), courseId: uuid(2), topicId: uuid(3), idx: 0, title: "Read", done: true, skipUntil: null, skipCount: 0 }],
+      graded: [{ id: uuid(5), courseId: uuid(2), idx: 0, type: "midterm" as const, title: "Midterm", date: null, week: 8, weight: 40, covers: [uuid(3)], size: "big" as const, done: true, score: 80, skipUntil: null, skipCount: 0, source: "", confidence: "high" as const }],
+    };
+    const code = await backupToCode(backup);
+    expect(code.startsWith("SEMORG1:")).toBe(true);
+    const back = await codeToBackup(`  ${code.slice(0, 20)}\n${code.slice(20)}  `);
+    expect(back.graded[0]).toMatchObject({ score: 80, covers: [back.topics[0].id] });
+    expect(back.actions[0].topicId).toBe(back.topics[0].id);
+    await expect(codeToBackup("hello")).rejects.toThrow(/SEMORG1/);
   });
 
   it("rejects things that aren't a class plan", () => {

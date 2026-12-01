@@ -67,6 +67,47 @@ export async function unpack(text: string): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(json));
 }
 
+// ---------- moving all data as a text code (copy on one device, paste on the other) ----------
+
+const CODE_PREFIX = "SEMORG1:";
+
+/**
+ * All data as one compact text code. Internal ids are long random strings (36 characters
+ * each, and they don't compress), so they are renamed to short ones ("a", "b", … "1z")
+ * first. That makes the code several times shorter.
+ */
+export async function backupToCode(backup: Backup): Promise<string> {
+  const short = new Map<string, string>();
+  const s = (id: string) => {
+    if (!short.has(id)) short.set(id, short.size.toString(36));
+    return short.get(id)!;
+  };
+  const slim: Backup = {
+    ...backup,
+    semesters: backup.semesters.map((x) => ({ ...x, id: s(x.id) })),
+    courses: backup.courses.map((x) => ({ ...x, id: s(x.id), semesterId: s(x.semesterId) })),
+    topics: backup.topics.map((x) => ({ ...x, id: s(x.id), courseId: s(x.courseId) })),
+    actions: backup.actions.map((x) => ({ ...x, id: s(x.id), courseId: s(x.courseId), topicId: s(x.topicId) })),
+    graded: backup.graded.map((x) => ({ ...x, id: s(x.id), courseId: s(x.courseId), covers: x.covers.map(s) })),
+  };
+  return CODE_PREFIX + (await pack(slim));
+}
+
+/** Read a pasted code back. Tolerates spaces/line breaks a chat app may add. */
+export async function codeToBackup(code: string): Promise<Backup> {
+  const clean = code.replace(/\s+/g, "");
+  const start = clean.indexOf(CODE_PREFIX);
+  if (start === -1) throw new Error("That's not a Semester Organizer data code. Copy the whole message, starting with SEMORG1:");
+  let data: unknown;
+  try {
+    data = await unpack(clean.slice(start + CODE_PREFIX.length));
+  } catch {
+    throw new Error("The code is cut off or changed. Copy it again, the whole thing.");
+  }
+  if (!isBackup(data)) throw new Error("That code doesn't contain Semester Organizer data.");
+  return data;
+}
+
 /** Full link that opens the app on a given route, e.g. appLink("import/xyz"). */
 export const appLink = (route: string) => `${location.origin}${import.meta.env.BASE_URL}#/${route}`;
 

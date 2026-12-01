@@ -4,7 +4,7 @@ import { archiveSemester, exportAll, importAll, updateSemester, type Backup } fr
 import { activeProvider, getKey, getModel, listModels, PROVIDERS, setActiveProvider, setKey, setModel, type ProviderId } from "../lib/ai";
 import { useSemesterData } from "../lib/store";
 import { buildIcs } from "../lib/ics";
-import { isBackup, saveFile } from "../lib/share";
+import { backupToCode, codeToBackup, isBackup, saveFile } from "../lib/share";
 import { canInstall, enableReminders, install, isInstalled, isIos, onPwaChange, remindersSupported } from "../lib/pwa";
 
 /** Install as an app (home screen icon, works offline) and background reminders. */
@@ -201,6 +201,29 @@ function AiSettings() {
 export function Settings({ semester }: { semester: Semester }) {
   const [msg, setMsg] = useState<string | null>(null);
 
+  const [code, setCode] = useState("");
+
+  const copyCode = async () => {
+    const text = await backupToCode(await exportAll());
+    await navigator.clipboard.writeText(text);
+    setMsg(`✓ Copied (${text.length.toLocaleString()} characters). Now paste it into a message to yourself.`);
+  };
+
+  const replace = async (data: Backup) => {
+    if (!confirm(`Load ${data.courses.length} class(es)? This replaces everything currently in the app on this device.`)) return;
+    await importAll(data);
+    setCode("");
+    setMsg(`✓ Loaded ${data.courses.length} class(es).`);
+  };
+
+  const loadCode = async () => {
+    try {
+      await replace(await codeToBackup(code));
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
   // Share sheet with the file where the browser supports it (phones, Chrome on Windows), otherwise a download.
   const sendData = async () => {
     const name = `semester-organizer-${new Date().toISOString().slice(0, 10)}.json`;
@@ -208,30 +231,31 @@ export function Settings({ semester }: { semester: Semester }) {
     if (navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: "Semester Organizer data" });
-        return setMsg("✓ Sent. On the other device: Settings → Load data from a file.");
+        return setMsg("✓ Backup file shared.");
       } catch {
         /* share sheet closed: fall back to downloading */
       }
     }
     saveFile(name, await file.text(), "application/json");
-    setMsg(`✓ Saved "${name}" to your downloads. Send it to yourself, then on the other device: Settings → Load data from a file.`);
+    setMsg(`✓ Saved "${name}" to your downloads.`);
   };
 
+  // Accepts a backup file, or a text file holding a data code.
   const upload = async (file: File | undefined) => {
     if (!file) return;
-    if (!confirm("Loading replaces everything currently in the app on this device. Continue?")) return;
     try {
+      const text = await file.text();
+      if (text.includes("SEMORG1:")) return await replace(await codeToBackup(text));
       let data: unknown;
       try {
-        data = JSON.parse(await file.text());
+        data = JSON.parse(text);
       } catch {
-        throw new Error("This isn't a Semester Organizer data file.");
+        throw new Error("This isn't a Semester Organizer backup file.");
       }
-      if (!isBackup(data)) throw new Error("This isn't a Semester Organizer data file. (A shared class goes in Classes → + Add class.)");
-      await importAll(data as Backup);
-      setMsg(`✓ Loaded ${data.courses.length} class(es).`);
+      if (!isBackup(data)) throw new Error("This isn't a Semester Organizer backup file. (A shared class goes in Classes → + Add class.)");
+      await replace(data);
     } catch (e) {
-      setMsg(`Import failed: ${(e as Error).message}`);
+      setMsg(`Couldn't load it: ${(e as Error).message}`);
     }
   };
 
@@ -257,22 +281,41 @@ export function Settings({ semester }: { semester: Semester }) {
       <CalendarExport semesterId={semester.id} />
 
       <section className="card">
-        <h3>Move to your phone / backup</h3>
+        <h3>Move to your phone</h3>
         <p className="muted small">
-          Your data lives only in this browser. To use it on your phone or another computer, send yourself a data file (WhatsApp to yourself, email or
-          Google Drive), then on the other device open the app and tap <strong>Load data from a file</strong>. Loading replaces what's there.
-          The devices don't stay in sync, so use one of them day to day. The file also works as a backup.
+          Your data lives only in this browser. To copy it to your phone (or another computer), move it as a text code. Loading it replaces what's on
+          that device. The devices don't stay in sync, so use one of them day to day.
         </p>
-        <div className="row wrap">
-          <button className="primary" onClick={() => void sendData()}>
-            Send my data
+        <ol className="howto small">
+          <li>
+            On this device:{" "}
+            <button className="primary" onClick={() => void copyCode()}>
+              Copy my data
+            </button>
+          </li>
+          <li>Paste it into a WhatsApp message to yourself (or an email) and send it.</li>
+          <li>On the other device: open this app → Settings, copy the message there, paste it below and tap Load.</li>
+        </ol>
+        <textarea rows={3} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Paste the data code here (starts with SEMORG1:)" />
+        <div className="row end">
+          <button className="primary" disabled={!code.trim()} onClick={() => void loadCode()}>
+            Load
           </button>
-          <label className="ghost file-btn">
-            Load data from a file
-            <input type="file" accept=".json,application/json,text/plain" hidden onChange={(e) => void upload(e.target.files?.[0])} />
-          </label>
         </div>
         {msg && <p className="small">{msg}</p>}
+        <details>
+          <summary className="muted small">Backup file</summary>
+          <p className="muted small">Save everything as a file now and then, in case this browser's data gets cleared.</p>
+          <div className="row wrap">
+            <button className="ghost" onClick={() => void sendData()}>
+              Save backup file
+            </button>
+            <label className="ghost file-btn">
+              Load backup file
+              <input type="file" hidden onChange={(e) => void upload(e.target.files?.[0])} />
+            </label>
+          </div>
+        </details>
       </section>
 
       <section className="card">
