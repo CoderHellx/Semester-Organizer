@@ -27,6 +27,7 @@ export function buildIcs(items: { course: Course; graded: Graded[] }[], now = ne
           `DTEND;VALUE=DATE:${endIso}`,
           fold(`SUMMARY:${escape(`${course.code}: ${g.title}`)}`),
           fold(`DESCRIPTION:${escape(`${labelFor(g.type)}${weight}${course.title ? ` · ${course.title}` : ""}`)}`),
+          ...alarms(g, `${course.code}: ${g.title}`),
           "END:VEVENT",
         ].join("\r\n"),
       );
@@ -44,6 +45,17 @@ export function buildIcs(items: { course: Course; graded: Graded[] }[], now = ne
     "",
   ].join("\r\n");
   return { ics, count: events.length };
+}
+
+/**
+ * Reminders inside the calendar event. The event is all-day (starts at 00:00), so
+ * "-PT15H" = 9:00 the day before. Exams also get one a week before, to start studying.
+ * Apple Calendar and Outlook use these; Google Calendar uses its own default notifications instead.
+ */
+function alarms(g: Graded, text: string): string[] {
+  const triggers = ["-PT15H"];
+  if (g.type === "midterm" || g.type === "final") triggers.push("-P6DT15H");
+  return triggers.flatMap((t) => ["BEGIN:VALARM", "ACTION:DISPLAY", fold(`DESCRIPTION:${escape(text)}`), `TRIGGER:${t}`, "END:VALARM"]);
 }
 
 /** Escape text per the iCalendar spec. */

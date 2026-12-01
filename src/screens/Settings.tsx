@@ -1,16 +1,79 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Semester } from "../lib/db";
 import { archiveSemester, exportAll, importAll, updateSemester, type Backup } from "../lib/store";
-import { getGeminiKey, getGeminiModel, listGeminiModels, setGeminiKey, setGeminiModel } from "../lib/gemini";
+import { activeProvider, getKey, getModel, listModels, PROVIDERS, setActiveProvider, setKey, setModel, type ProviderId } from "../lib/ai";
 import { useSemesterData } from "../lib/store";
 import { buildIcs } from "../lib/ics";
+import { appLink, pack, saveFile, shareOrCopy } from "../lib/share";
+import { canInstall, enableReminders, install, isInstalled, isIos, onPwaChange, remindersSupported } from "../lib/pwa";
 
-function saveFile(name: string, content: string, type: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([content], { type }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
+/** Install as an app (home screen icon, works offline) and background reminders. */
+function AppCard() {
+  const [, rerender] = useState(0);
+  useEffect(() => onPwaChange(() => rerender((n) => n + 1)), []);
+  const [msg, setMsg] = useState<string | null>(null);
+  const installed = isInstalled();
+
+  return (
+    <section className="card">
+      <h3>Phone & offline</h3>
+      {installed ? (
+        <p className="small">✓ Installed. It opens from your home screen and works without internet.</p>
+      ) : canInstall() ? (
+        <>
+          <p className="muted small">Install it like an app: own icon, full screen, works without internet.</p>
+          <button className="primary" onClick={() => void install()}>
+            Install app
+          </button>
+        </>
+      ) : isIos() ? (
+        <p className="muted small">
+          To install on iPhone/iPad: open this site in Safari, tap the Share button, then <strong>Add to Home Screen</strong>.
+        </p>
+      ) : (
+        <p className="muted small">
+          To install: open the browser menu (⋮) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. After the first visit it also works without internet.
+        </p>
+      )}
+      <h4>Reminders</h4>
+      {remindersSupported() ? (
+        <>
+          <p className="muted small">Get a notification for homework and exams due today or tomorrow (only items with a real date). Works on Android with the app installed.</p>
+          <button className="ghost" onClick={async () => setMsg(await enableReminders())}>
+            Turn on reminders
+          </button>
+          {msg && <p className="small">{msg}</p>}
+        </>
+      ) : (
+        <p className="muted small">This browser can't send reminders by itself. Use "Add dates to your calendar" below: the file includes alerts the day before each deadline and a week before each exam.</p>
+      )}
+    </section>
+  );
+}
+
+/** One link that carries all your data to your phone or another computer. */
+function TransferCard() {
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <section className="card">
+      <h3>Move to another device</h3>
+      <p className="muted small">
+        Makes a link that holds all your classes, ticks and scores. Open it on your phone or other computer to copy everything there. There is no
+        live sync: after changing things, make a new link. Send it only to yourself.
+      </p>
+      <button
+        className="ghost"
+        onClick={async () => {
+          const link = appLink(`transfer/${await pack(await exportAll())}`);
+          const how = await shareOrCopy("My Semester Organizer data", link);
+          setMsg(how === "copied" ? "✓ Link copied. Send it to yourself (e.g. email or a note) and open it on the other device." : "✓ Shared.");
+        }}
+      >
+        Copy transfer link
+      </button>
+      {msg && <p className="small">{msg}</p>}
+    </section>
+  );
 }
 
 function CalendarExport({ semesterId }: { semesterId: string }) {
@@ -20,7 +83,7 @@ function CalendarExport({ semesterId }: { semesterId: string }) {
     <section className="card">
       <h3>Add dates to your calendar</h3>
       <p className="muted small">
-        Downloads an .ics file with every exam, homework and project that has a <strong>real</strong> date ({count} right now). Estimated dates are left out.
+        Downloads an .ics file with every exam, homework and project that has a <strong>real</strong> date ({count} right now). Estimated dates are left out. Each one comes with a reminder the day before (and a week before exams).
         Open it, or import it in Google Calendar (Settings → Import & export). After adding new dates, download it again.
       </p>
       <button className="ghost" disabled={count === 0} onClick={() => saveFile("semester-dates.ics", ics, "text/calendar")}>
@@ -30,29 +93,43 @@ function CalendarExport({ semesterId }: { semesterId: string }) {
   );
 }
 
-function GeminiSettings() {
-  const [saved, setSaved] = useState(getGeminiKey());
+/** Choose an AI provider and save your own key for it (optional: copy-paste always works). */
+function AiSettings() {
+  const [provider, setProvider] = useState<ProviderId>(activeProvider() ?? "gemini");
+  const [saved, setSaved] = useState(getKey(provider));
   const [input, setInput] = useState("");
   const [models, setModels] = useState<string[]>([]);
-  const [model, setModel] = useState(getGeminiModel() ?? "");
+  const [model, setModelState] = useState(getModel(provider) ?? "");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const info = PROVIDERS[provider];
 
-  // Check the key by listing the models it can use; also picks the best model.
+  const switchTo = (p: ProviderId) => {
+    setProvider(p);
+    setSaved(getKey(p));
+    setModels([]);
+    setModelState(getModel(p) ?? "");
+    setInput("");
+    setStatus(null);
+    if (getKey(p)) setActiveProvider(p);
+  };
+
+  // Check the key by listing the models it can use; also picks a good default model.
   const check = async (key: string) => {
     setBusy(true);
     setStatus(null);
     try {
-      const list = await listGeminiModels(key);
-      if (!list.length) throw new Error("This key works but has no usable Gemini text models.");
-      setGeminiKey(key);
+      const list = await listModels(provider, key);
+      if (!list.length) throw new Error("This key works but has no usable text models.");
+      setKey(provider, key);
+      setActiveProvider(provider);
       setSaved(key);
       setInput("");
       setModels(list);
       const keep = model && list.includes(model) ? model : list[0];
-      setModel(keep);
-      setGeminiModel(keep);
-      setStatus("✓ Key works. Adding a class is now one click.");
+      setModelState(keep);
+      setModel(provider, keep);
+      setStatus(`✓ Key works. "Build my plan" now uses ${info.name}.`);
     } catch (e) {
       setStatus((e as Error).message);
     } finally {
@@ -62,18 +139,35 @@ function GeminiSettings() {
 
   return (
     <section className="card">
-      <h3>AI: your own Gemini key (optional)</h3>
+      <h3>AI: your own key (optional)</h3>
       <p className="muted small">
-        With a key, "Add class" reads the syllabus in one click instead of copy-paste. Get a free key at{" "}
-        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-          aistudio.google.com/apikey
+        With a key, adding a class is one click instead of copy-paste. The key is saved only in this browser and sent only to the company you pick.
+      </p>
+      <div className="seg" role="tablist" aria-label="AI provider">
+        {(Object.keys(PROVIDERS) as ProviderId[]).map((p) => (
+          <button key={p} role="tab" aria-selected={p === provider} className={p === provider ? "on" : ""} onClick={() => switchTo(p)}>
+            {PROVIDERS[p].name.split(" (")[0]}
+            {getKey(p) ? " ✓" : ""}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">
+        {info.note} Get a key at{" "}
+        <a href={info.keyUrl} target="_blank" rel="noreferrer">
+          {new URL(info.keyUrl).host}
         </a>
-        . It's saved only in this browser and sent only to Google. Note: on Google's free tier, prompts may be used to improve their products.
+        .
       </p>
       {saved ? (
         <>
           <p className="small">
             Key saved: <code>…{saved.slice(-4)}</code>
+            {model && (
+              <>
+                {" "}
+                · model <code>{model}</code>
+              </>
+            )}
           </p>
           {models.length > 0 && (
             <label>
@@ -81,8 +175,8 @@ function GeminiSettings() {
               <select
                 value={model}
                 onChange={(e) => {
-                  setModel(e.target.value);
-                  setGeminiModel(e.target.value);
+                  setModelState(e.target.value);
+                  setModel(provider, e.target.value);
                 }}
               >
                 {models.map((m) => (
@@ -98,10 +192,11 @@ function GeminiSettings() {
             <button
               className="ghost"
               onClick={() => {
-                setGeminiKey(null);
-                setGeminiModel(null);
+                setKey(provider, null);
+                setModel(provider, null);
                 setSaved(null);
                 setModels([]);
+                setModelState("");
                 setStatus("Key removed.");
               }}
             >
@@ -117,7 +212,7 @@ function GeminiSettings() {
             if (input.trim()) void check(input.trim());
           }}
         >
-          <input className="grow" type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Paste your Gemini API key" />
+          <input className="grow" type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} placeholder={`Paste your ${info.name} API key`} />
           <button className="primary" type="submit" disabled={busy || !input.trim()}>
             {busy ? "Checking…" : "Save key"}
           </button>
@@ -167,9 +262,13 @@ export function Settings({ semester }: { semester: Semester }) {
         </label>
       </section>
 
-      <GeminiSettings />
+      <AiSettings />
+
+      <AppCard />
 
       <CalendarExport semesterId={semester.id} />
+
+      <TransferCard />
 
       <section className="card">
         <h3>Backup</h3>

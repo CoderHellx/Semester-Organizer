@@ -1,12 +1,25 @@
 import { useState } from "react";
-import type { Course, Graded, Semester } from "../lib/db";
+import type { Course, Graded, GradedType, Semester } from "../lib/db";
 import { dueOf, formatDue } from "../lib/dates";
 import { courseProgress, DOABLE, examReadiness, labelFor, topicDone, totalWeeks, type CourseData } from "../lib/priority";
-import { addHomework, deleteCourse, setActionDone, setGradedDone, setGradedScore, setTopicDone, updateGraded } from "../lib/store";
+import { addHomework, deleteCourse, setActionDone, setGradedDone, setDropLowest, setGradedScore, setTopicDone, updateGraded } from "../lib/store";
 import { formatPct, gradeSummary, neededAverage, parseScore } from "../lib/grades";
+import { appLink, classShare, fileSafe, pack, saveFile, shareOrCopy } from "../lib/share";
 import { ProgressBar, SizeTag } from "../components/bits";
 
-export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Semester; data: CourseData; onBack: () => void; onEdit: () => void }) {
+export function ClassDetail({
+  semester,
+  data,
+  onBack,
+  onEdit,
+  onRefine,
+}: {
+  semester: Semester;
+  data: CourseData;
+  onBack: () => void;
+  onEdit: () => void;
+  onRefine: () => void;
+}) {
   const { course, topics, actions, graded } = data;
   const progress = courseProgress(data);
   const weeks = totalWeeks(topics);
@@ -24,11 +37,17 @@ export function ClassDetail({ semester, data, onBack, onEdit }: { semester: Seme
       <header className="card" style={{ borderTop: `4px solid ${course.color}` }}>
         <div className="row space">
           <h1>{course.code}</h1>
-          <button className="ghost" onClick={onEdit}>
-            ✎ Edit class
-          </button>
+          <div className="row">
+            <ShareButton data={data} />
+            <button className="ghost" onClick={onEdit}>
+              ✎ Edit class
+            </button>
+          </div>
         </div>
         <p className="muted">{course.title}</p>
+        <button className="ghost small slides-btn" onClick={onRefine} title="Make topics and steps specific to what was taught">
+          📑 Add lecture slides
+        </button>
         <ProgressBar pct={progress.pct} color={course.color} label="Course progress" />
         <p className="small">{progress.pct}% done</p>
         {course.warnings.length > 0 && (
@@ -223,7 +242,7 @@ function GradeCard({ course, graded }: { course: Course; graded: Graded[] }) {
       return 70;
     }
   });
-  const s = gradeSummary(graded);
+  const s = gradeSummary(graded, course.dropLowest);
   if (s.totalWeight === 0) return null; // the syllabus had no weights, nothing to compute
 
   const need = neededAverage(s, target);
@@ -273,9 +292,79 @@ function GradeCard({ course, graded }: { course: Course; graded: Graded[] }) {
       {Math.abs(s.totalWeight - 100) > 0.5 && (
         <p className="small muted">⚠️ The weights add up to {formatPct(s.totalWeight)}, not 100%, so these numbers are scaled. Fix the weights with ✎ Edit class.</p>
       )}
+      <DropRules course={course} graded={graded} dropped={s.dropped} />
       {s.unweighted > 0 && (
         <p className="small muted">⚠️ {s.unweighted} scored item(s) have no weight, so they don't count yet. Give them one with ✎ Edit class.</p>
       )}
     </section>
+  );
+}
+
+/** Share this class plan with classmates: as a link (the plan is inside the link) or as a file. */
+function ShareButton({ data }: { data: CourseData }) {
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const share = classShare(data);
+  const name = data.course.code || "class";
+
+  return (
+    <div className="share-wrap">
+      <button className="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
+        ↗ Share
+      </button>
+      {open && (
+        <div className="card share-pop">
+          <p className="small muted">Classmates get your topics, steps and graded work, not your ticks or scores. They can add it with no AI.</p>
+          <div className="row wrap">
+            <button
+              className="primary"
+              onClick={async () => {
+                const how = await shareOrCopy(`${name} plan`, appLink(`import/${await pack(share)}`));
+                setMsg(how === "copied" ? "✓ Link copied. Send it to your classmates." : "✓ Shared.");
+              }}
+            >
+              Share link
+            </button>
+            <button className="ghost" onClick={() => saveFile(`${fileSafe(name)}.class.json`, JSON.stringify(share, null, 2), "application/json")}>
+              Download file
+            </button>
+          </div>
+          {msg && <p className="small">{msg}</p>}
+          <p className="small muted">A file can be added with Classes → + Add class → choose file.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Lowest N quizzes dropped": shown for every type that has 2+ weighted items. */
+function DropRules({ course, graded, dropped }: { course: Course; graded: Graded[]; dropped: number }) {
+  const types = [...new Set(graded.filter((g) => (g.weight ?? 0) > 0).map((g) => g.type))].filter(
+    (t) => graded.filter((g) => g.type === t && (g.weight ?? 0) > 0).length >= 2,
+  );
+  if (!types.length) return null;
+  const rules = course.dropLowest ?? {};
+  const active = Object.values(rules).some((n) => (n ?? 0) > 0);
+  return (
+    <details className="small drop-rules" open={active}>
+      <summary className="muted">Dropped scores{active ? `: ${dropped} left out so far` : ""}</summary>
+      <p className="muted">If the syllabus says the lowest scores of some work don't count, set it here.</p>
+      {types.map((t: GradedType) => {
+        const total = graded.filter((g) => g.type === t && (g.weight ?? 0) > 0).length;
+        return (
+          <label key={t} className="row drop-rule">
+            Lowest
+            <input
+              type="number"
+              min={0}
+              max={total - 1}
+              value={rules[t] ?? 0}
+              onChange={(e) => void setDropLowest(course.id, t, Math.max(0, Math.min(total - 1, Number(e.target.value) || 0)))}
+            />
+            of {total} {labelFor(t).toLowerCase()} scores dropped
+          </label>
+        );
+      })}
+    </details>
   );
 }

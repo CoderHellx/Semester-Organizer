@@ -19,6 +19,8 @@ export interface Course {
   title: string;
   color: string;
   warnings: string[]; // things the AI couldn't find, shown on the class page
+  /** "Lowest N dropped" rules per graded type, e.g. { quiz: 2 }. Missing on older saves. */
+  dropLowest?: Partial<Record<GradedType, number>>;
   createdAt: number;
 }
 

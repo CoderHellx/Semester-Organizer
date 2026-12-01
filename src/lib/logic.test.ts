@@ -157,6 +157,9 @@ describe("calendar export", () => {
     expect(ics).toContain("DTEND;VALUE=DATE:20261010");
     expect(ics).toContain("SUMMARY:T 101: HW 2\\, part A");
     expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
+    // reminders: the midterm gets 2 (day before + week before), the homework 1
+    expect(ics.match(/BEGIN:VALARM/g)?.length).toBe(3);
+    expect(ics).toContain("TRIGGER:-P6DT15H");
   });
 });
 

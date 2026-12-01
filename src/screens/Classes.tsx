@@ -46,7 +46,7 @@ export function Classes({ semester, data, onOpen, onAdd }: { semester: Semester;
         {data.map((d) => {
           const p = courseProgress(d);
           const exam = nextExam(d, semester.startDate);
-          const grade = gradeSummary(d.graded).average; // null until you enter a score
+          const grade = gradeSummary(d.graded, d.course.dropLowest).average; // null until you enter a score
           return (
             <button key={d.course.id} className="card class-card" onClick={() => onOpen(d.course.id)} style={{ borderTop: `4px solid ${d.course.color}` }}>
               <strong>{d.course.code}</strong>

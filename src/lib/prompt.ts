@@ -20,7 +20,7 @@ export function buildPrompt(syllabusText: string, context?: PromptContext): stri
 Read the syllabus below and reply with ONLY a JSON object (no explanation), in exactly this format:
 
 {
-  "course": { "code": "EEE 391", "title": "Basics of Signals and Systems" },
+  "course": { "code": "EEE 391", "title": "Basics of Signals and Systems", "drop_lowest": { "quiz": 1 } },
   "topics": [
     {
       "title": "Fourier series",
@@ -80,6 +80,7 @@ ${contextBlock(context)}
    - "week": the week number if the syllabus shows it or you worked it out from the date. Otherwise null.
    - "covers": 1-based numbers of the topics an exam or quiz covers. Midterm: topics before it. Final: all topics unless the syllabus says otherwise. Homework/projects: the topics they most likely practice, or [] if unknown.
    - Participation/attendance: include it with type "participation".
+   - "drop_lowest" (in "course"): if the syllabus says the lowest N scores of a type are dropped ("lowest 2 quizzes dropped", "best 5 of 6 homeworks count"), put { "<type>": N } there, e.g. { "quiz": 2 } or { "homework": 1 }. Otherwise {}. Still list every item, and give each one its share of the weight before dropping (6 homeworks worth 30% → 5 each).
    - If a workload table lists work that the grading table doesn't (e.g. "Homework 6" with no grade weight), still add those items with weight null and mention it in "warnings".
 4. "confidence": "low" when you are guessing (e.g. which topics an exam covers), "high" when the syllabus states it directly.
 5. "warnings": list important missing information (exam dates, homework dates, unclear grading) and rules a student must not miss (lowest scores dropped, minimum grade to take the final, no make-up exams). Keep each warning short.

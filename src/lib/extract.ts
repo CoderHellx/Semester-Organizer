@@ -107,7 +107,12 @@ export function tidy(text: string): string {
     .join("\n");
 }
 
-async function pdfToText(file: File): Promise<string> {
+/** Progress messages for slow work (scanned pages), shown on screen. */
+export type OnProgress = (msg: string) => void;
+
+const MAX_OCR_PAGES = 25;
+
+async function pdfToText(file: File, onProgress?: OnProgress): Promise<string> {
   // Loaded lazily so the big PDF library only downloads when someone uploads a PDF.
   const pdfjs = await import("pdfjs-dist");
   const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
@@ -134,22 +139,97 @@ async function pdfToText(file: File): Promise<string> {
     pages.push(joinPdfItems(items));
   }
   const text = tidy(pages.join("\n"));
-  if (text.length < 50) {
-    throw new Error(
-      "This PDF has almost no text. It may be a scanned image. Try copying the text from it, or paste it from the course website.",
-    );
+  if (text.length >= 50) return text;
+
+  // Almost no text: it's a scanned PDF (pictures of pages). Draw each page and read it with OCR.
+  const count = Math.min(pdf.numPages, MAX_OCR_PAGES);
+  const canvases: HTMLCanvasElement[] = [];
+  for (let i = 1; i <= count; i++) {
+    onProgress?.(`Scanned PDF: preparing page ${i} of ${count}…`);
+    const page = await pdf.getPage(i);
+    const viewport = page.getViewport({ scale: 2 }); // bigger = more accurate OCR
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
+    canvases.push(canvas);
   }
-  return text;
+  return ocrImages(canvases, onProgress);
 }
 
-export async function fileToText(file: File): Promise<string> {
+/**
+ * OCR ("optical character recognition"): read text from pictures, fully in the browser.
+ * The first time, the reader (a few MB) downloads from a public CDN; the picture never leaves your device.
+ */
+async function ocrImages(images: (HTMLCanvasElement | Blob)[], onProgress?: OnProgress): Promise<string> {
+  const { createWorker } = await import("tesseract.js");
+  let page = 1;
+  onProgress?.("Downloading the text reader (one time, a few MB)…");
+  const worker = await createWorker("eng", 1, {
+    logger: (m) => {
+      if (m.status === "recognizing text") {
+        onProgress?.(`Reading ${images.length > 1 ? `page ${page} of ${images.length}` : "the picture"}… ${Math.round(m.progress * 100)}%`);
+      }
+    },
+  });
+  try {
+    const texts: string[] = [];
+    for (const img of images) {
+      const { data } = await worker.recognize(img);
+      texts.push(data.text);
+      page++;
+    }
+    const text = tidy(texts.join("\n"));
+    if (text.length < 50) throw new Error("Couldn't read any text from this file. Try a sharper photo, or paste the text instead.");
+    return text;
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/** Text of a PowerPoint (.pptx) file: it's a zip of XML files, one per slide, text in <a:t>, paragraphs in <a:p>. */
+export function pptxXmlToText(slides: { num: number; xml: string }[]): string {
+  return tidy(
+    [...slides]
+      .sort((a, b) => a.num - b.num)
+      .map(({ num, xml }) => {
+        const paras = [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map((p) =>
+          [...p[1].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((t) => decodeXml(t[1])).join(""),
+        );
+        return `--- Slide ${num} ---\n${paras.filter((p) => p.trim()).join("\n")}`;
+      })
+      .join("\n"),
+  );
+}
+
+async function pptxToText(file: File): Promise<string> {
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const files = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (f) => /^ppt\/slides\/slide\d+\.xml$/.test(f.name) });
+  const slides = Object.entries(files).map(([name, data]) => ({ num: Number(name.match(/(\d+)\.xml$/)![1]), xml: strFromU8(data) }));
+  if (!slides.length) throw new Error("No slides found in this PowerPoint file.");
+  return pptxXmlToText(slides);
+}
+
+const decodeXml = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** Turn any supported file into plain text: PDF (also scanned), photo, PowerPoint, web page or text. */
+export async function fileToText(file: File, onProgress?: OnProgress): Promise<string> {
   const name = file.name.toLowerCase();
   // Check the first bytes too: some sites serve PDFs with a wrong name/extension.
   const magic = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
-  if (magic === "%PDF-" || name.endsWith(".pdf") || file.type === "application/pdf") return pdfToText(file);
+  if (magic === "%PDF-" || name.endsWith(".pdf") || file.type === "application/pdf") return pdfToText(file, onProgress);
+  if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/.test(name)) return ocrImages([file], onProgress);
+  if (name.endsWith(".pptx")) return pptxToText(file);
+  if (name.endsWith(".ppt") || name.endsWith(".key")) {
+    throw new Error("Old .ppt and Keynote files can't be read. Save or export the slides as PDF or .pptx first.");
+  }
   const raw = await file.text();
   if (/\.html?$/.test(name) || file.type === "text/html" || /<html|<body|<table/i.test(raw.slice(0, 2000))) {
     return htmlToText(raw);
   }
   return tidy(raw);
 }
+
+/** File types the file pickers accept. */
+export const ACCEPTED_FILES = ".pdf,.htm,.html,.txt,.md,.png,.jpg,.jpeg,.webp,.pptx";

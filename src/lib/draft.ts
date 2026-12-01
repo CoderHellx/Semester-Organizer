@@ -60,6 +60,12 @@ export const draftSchema = z.object({
   course: z.object({
     code: z.string().default(""),
     title: z.string().default(""),
+    // "lowest 2 quizzes are dropped" → { "quiz": 2 }
+    drop_lowest: z
+      .record(z.coerce.number().int().min(0))
+      .transform((r) => Object.fromEntries(Object.entries(r).filter(([k, n]) => (gradedTypes as readonly string[]).includes(k) && n > 0)))
+      .catch({})
+      .default({}),
   }),
   topics: z.array(draftTopicSchema).min(1, "The answer has no topics."),
   graded: z.array(draftGradedSchema).default([]),

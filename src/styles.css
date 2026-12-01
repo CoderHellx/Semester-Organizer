@@ -192,3 +192,16 @@ input.score.bad { border-color: var(--danger); }
 .grade-range .open { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--muted) 35%, transparent) 0 4px, transparent 4px 8px); }
 .grade-card .target { align-items: center; gap: 6px; }
 .grade-card .target input { width: 64px; }
+
+/* Share */
+.share-wrap { position: relative; }
+.share-pop { position: absolute; right: 0; top: calc(100% + 6px); width: min(320px, 85vw); z-index: 5; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.drop-rules { margin: 8px 0; }
+.drop-rule { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; margin: 4px 0; }
+.drop-rule input { width: 56px; }
+
+/* Provider picker */
+.seg { display: flex; flex-wrap: wrap; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 3px; margin: 8px 0; }
+.seg button { flex: 1; border: none; background: transparent; color: var(--muted); padding: 6px 10px; border-radius: 8px; font-weight: 500; }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.drop.busy { opacity: 0.8; cursor: progress; }

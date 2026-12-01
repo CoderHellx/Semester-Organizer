@@ -36,6 +36,16 @@ describe("grade summary", () => {
     expect(s.max).toBeCloseTo(90);
   });
 
+  it("drops the lowest scores and shares the group's weight among the rest", () => {
+    // 5 quizzes, 4% each (20% total), lowest 1 dropped → the best 4 count 5% each. Final 80%.
+    const quiz = (score: number | null) => ({ ...g(4, score), type: "quiz" as const });
+    const s = gradeSummary([quiz(50), quiz(100), quiz(90), quiz(null), quiz(null), g(80)], { quiz: 1 });
+    expect(s.dropped).toBe(1);
+    expect(s.average).toBeCloseTo(95); // the 50 is dropped
+    expect(s.scoredWeight).toBeCloseTo(10); // two quizzes × 5%
+    expect(s.max).toBeCloseTo(9.5 + 90); // 2 more quizzes (10%) + final (80%) still open
+  });
+
   it("works for old saved items with no score field", () => {
     const old = { ...g(40) } as Partial<Graded>;
     delete old.score;

@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, pickColor, uid, type Action, type Course, type Graded, type Semester, type Topic } from "./db";
+import { db, pickColor, uid, type Action, type Course, type Graded, type GradedType, type Semester, type Topic } from "./db";
 import type { Draft } from "./draft";
 import type { CourseData } from "./priority";
 
@@ -58,6 +58,7 @@ export async function saveDraft(draft: Draft, semesterId: string): Promise<strin
     title: draft.course.title.trim(),
     color: pickColor(count),
     warnings: draft.warnings,
+    dropLowest: draft.course.drop_lowest,
     createdAt: Date.now(),
   };
   const topics: Topic[] = draft.topics.map((t, i) => ({
@@ -118,7 +119,7 @@ export async function saveDraft(draft: Draft, semesterId: string): Promise<strin
 export function courseToDraft({ course, topics, actions, graded }: CourseData): Draft {
   const topicNum = new Map(topics.map((t, i) => [t.id, i + 1]));
   return {
-    course: { code: course.code, title: course.title },
+    course: { code: course.code, title: course.title, drop_lowest: course.dropLowest ?? {} },
     topics: topics.map((t) => ({
       _id: t.id,
       title: t.title,
@@ -156,7 +157,7 @@ export async function updateCourseFromDraft(courseId: string, draft: Draft) {
     const oldActions = await db.actions.where("courseId").equals(courseId).toArray();
     const oldGraded = await db.graded.where("courseId").equals(courseId).toArray();
 
-    await db.courses.update(courseId, { code: draft.course.code.trim() || "Untitled", title: draft.course.title.trim() });
+    await db.courses.update(courseId, { code: draft.course.code.trim() || "Untitled", title: draft.course.title.trim(), dropLowest: draft.course.drop_lowest });
 
     // Topics
     const topicIds = draft.topics.map((t) => (t._id && oldTopics.some((o) => o.id === t._id) ? t._id : uid()));
@@ -266,6 +267,16 @@ export async function unskipItem(kind: "action" | "graded", id: string) {
 
 export async function updateGraded(id: string, changes: Partial<Graded>) {
   await db.graded.update(id, changes);
+}
+
+/** "Lowest N of this type are dropped" (0 removes the rule). */
+export async function setDropLowest(courseId: string, type: GradedType, n: number) {
+  const course = await db.courses.get(courseId);
+  if (!course) return;
+  const rules = { ...course.dropLowest };
+  if (n > 0) rules[type] = n;
+  else delete rules[type];
+  await db.courses.update(courseId, { dropLowest: rules });
 }
 
 /** Save your result. Getting a score back means it's handed in, so it's also ticked done. */
