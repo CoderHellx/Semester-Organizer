@@ -41,12 +41,14 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
 
   const geminiKey = getGeminiKey();
   const [asking, setAsking] = useState(false);
+  const [askStatus, setAskStatus] = useState<string | null>(null);
   const runGemini = async () => {
     if (!geminiKey) return;
     setError(null);
+    setAskStatus(null);
     setAsking(true);
     try {
-      const answer = await askGemini(prompt, geminiKey);
+      const answer = await askGemini(prompt, geminiKey, setAskStatus);
       const result = parseDraft(answer);
       if (!result.ok) throw new Error(`Gemini's answer had a problem: ${result.error} Try again, or use copy-paste below.`);
       setDraft(result.draft);
@@ -55,6 +57,7 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
       setError((e as Error).message);
     } finally {
       setAsking(false);
+      setAskStatus(null);
     }
   };
 
@@ -117,6 +120,7 @@ export function AddClass({ semesterId, onDone, onCancel }: { semesterId: string;
           <button className="primary big" disabled={asking} onClick={() => void runGemini()}>
             {asking ? "Reading the syllabus…" : "✨ Build my plan"}
           </button>
+          {askStatus && <p className="muted small">{askStatus}</p>}
         </section>
       )}
 

@@ -41,13 +41,29 @@ async function call(path: string, key: string, init?: RequestInit) {
     } catch {
       /* not JSON */
     }
-    if (res.status === 400 && /api key/i.test(detail)) throw new Error("Google says this API key isn't valid. Check it in Settings.");
-    if (res.status === 403) throw new Error("This key isn't allowed to use the Gemini API. Make one at aistudio.google.com/apikey.");
-    if (res.status === 429) throw new Error("Gemini's free limit was hit. Wait a minute and try again, or use the copy-paste option below.");
-    throw new Error(`Gemini error ${res.status}${detail ? `: ${detail}` : ""}`);
+    if (res.status === 400 && /api key/i.test(detail)) throw new GeminiError(res.status, "Google says this API key isn't valid. Check it in Settings.");
+    if (res.status === 403) throw new GeminiError(res.status, "This key isn't allowed to use the Gemini API. Make one at aistudio.google.com/apikey.");
+    if (res.status === 429) throw new GeminiError(res.status, "Gemini's free limit was hit. Wait a minute and try again, or use the copy-paste option below.");
+    if (res.status === 503 || res.status === 500)
+      throw new GeminiError(res.status, "Gemini is overloaded right now (Google's side, not yours). Try again in a few minutes, or use the copy-paste option below.");
+    throw new GeminiError(res.status, `Gemini error ${res.status}${detail ? `: ${detail}` : ""}`);
   }
   return res.json();
 }
+
+export class GeminiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Errors where waiting or switching to another model can help. */
+const isTemporary = (e: unknown) => e instanceof GeminiError && [429, 500, 503, 504].includes(e.status);
+const isMissingModel = (e: unknown) => e instanceof GeminiError && e.status === 404;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface ModelInfo {
   name: string; // "models/gemini-x.y-flash"
@@ -70,26 +86,46 @@ export async function listGeminiModels(key: string): Promise<string[]> {
 }
 
 /** Send the prompt to Gemini and return its raw text reply (parsed later by parseDraft). */
-export async function askGemini(prompt: string, key: string): Promise<string> {
+/**
+ * Send the prompt to Gemini and return its raw text reply (parsed later by parseDraft).
+ *
+ * Free Gemini models are often busy (503) or rate-limited (429). So:
+ *  - each model gets 2 tries, with a short wait in between
+ *  - if it's still busy, we fall back to the next model the key can use (up to 3 models)
+ *  - a model that worked becomes the remembered one for next time
+ * `onStatus` lets the screen show what's happening ("busy, trying again…").
+ */
+export async function askGemini(prompt: string, key: string, onStatus?: (msg: string) => void): Promise<string> {
+  const saved = getGeminiModel();
+  let all: string[] = [];
   try {
-    return await askModel(prompt, key);
+    all = await listGeminiModels(key);
   } catch (e) {
-    // Google retires models often. If the remembered one is gone, pick a fresh one once.
-    if (getGeminiModel() && /error 404/.test((e as Error).message)) {
-      setGeminiModel(null);
-      return askModel(prompt, key);
-    }
-    throw e;
+    if (!saved) throw e; // can't even list models: the key or network is the problem
   }
+  const candidates = [...new Set([...(saved && (!all.length || all.includes(saved)) ? [saved] : []), ...all])].slice(0, 3);
+  if (!candidates.length) throw new Error("No usable Gemini model found for this key.");
+
+  let lastError: unknown;
+  for (const [i, model] of candidates.entries()) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        if (i > 0 || attempt > 1) onStatus?.(`Gemini is busy, trying ${model}${attempt > 1 ? " again" : ""}…`);
+        const text = await askModel(prompt, key, model);
+        if (model !== saved) setGeminiModel(model);
+        return text;
+      } catch (e) {
+        lastError = e;
+        if (isMissingModel(e)) break; // model retired: go straight to the next one
+        if (!isTemporary(e)) throw e; // bad key, blocked prompt, etc.: retrying won't help
+        if (attempt === 1) await wait(3000);
+      }
+    }
+  }
+  throw lastError;
 }
 
-async function askModel(prompt: string, key: string): Promise<string> {
-  let model = getGeminiModel();
-  if (!model) {
-    model = (await listGeminiModels(key))[0];
-    if (!model) throw new Error("No usable Gemini model found for this key.");
-    setGeminiModel(model);
-  }
+async function askModel(prompt: string, key: string, model: string): Promise<string> {
   const data = await call(`models/${model}:generateContent`, key, {
     method: "POST",
     body: JSON.stringify({
