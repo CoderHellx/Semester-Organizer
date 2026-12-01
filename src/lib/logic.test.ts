@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseDraft } from "./draft";
 import { dueOf, weekOf } from "./dates";
-import { courseProgress, rankCourse, type CourseData } from "./priority";
+import { catchUpItems, courseProgress, examAlerts, rankCourse, type CourseData } from "./priority";
+import { buildIcs } from "./ics";
 import { formatRanges, parseRanges } from "../screens/Review";
 import type { Action, Graded, Topic } from "./db";
 
@@ -110,6 +111,52 @@ describe("ranking", () => {
     const ids = rankCourse(data, "2026-09-14", now).map((r) => r.id);
     expect(ids).not.toContain("a1");
     expect(ids).toContain("hw1");
+  });
+});
+
+describe("catch-up mode", () => {
+  const now = new Date(2026, 9, 1); // midterm (Oct 9) is 8 days away
+
+  it("flags an exam within 2 weeks that isn't ready", () => {
+    const alerts = examAlerts([course()], "2026-09-14", now);
+    expect(alerts.map((a) => a.exam.id)).toEqual(["mid"]);
+    expect(alerts[0]).toMatchObject({ days: 8, ready: 0, total: 2 });
+  });
+
+  it("goes wide before deep: first step of every topic, then second steps", () => {
+    const [alert] = examAlerts([course()], "2026-09-14", now);
+    expect(catchUpItems(alert, now).map((i) => i.id)).toEqual(["a1", "b1", "a2"]);
+  });
+
+  it("after finishing a step, an untouched topic comes before the started one", () => {
+    const data = course();
+    data.actions[0].done = true; // a1 done → topic t1 started
+    const [alert] = examAlerts([data], "2026-09-14", now);
+    expect(catchUpItems(alert, now).map((i) => i.id)).toEqual(["b1", "a2"]);
+  });
+
+  it("only includes topics the exam covers", () => {
+    const [alert] = examAlerts([course()], "2026-09-14", now);
+    expect(catchUpItems(alert, now).map((i) => i.id)).not.toContain("z1");
+  });
+
+  it("stops flagging once every topic is done", () => {
+    const data = course();
+    data.topics.forEach((t) => (t.done = true));
+    expect(examAlerts([data], "2026-09-14", now)).toEqual([]);
+  });
+});
+
+describe("calendar export", () => {
+  it("only includes real dates, as all-day events", () => {
+    const data = course();
+    data.graded.push({ ...data.graded[1], id: "hw2", title: "HW 2, part A", date: "2026-10-20" });
+    const { ics, count } = buildIcs([data]);
+    expect(count).toBe(2); // midterm + hw2, not the undated hw1
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261009");
+    expect(ics).toContain("DTEND;VALUE=DATE:20261010");
+    expect(ics).toContain("SUMMARY:T 101: HW 2\\, part A");
+    expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
   });
 });
 

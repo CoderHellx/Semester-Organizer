@@ -117,6 +117,14 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; }
 .check:hover { border-color: var(--done); background: color-mix(in srgb, var(--done) 15%, transparent); }
 .leaving { transition: transform 0.25s ease, opacity 0.25s ease; transform: translateX(40px); opacity: 0; }
 .later { margin-top: 16px; }
+.alert { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; border-left: 4px solid #e8590c; }
+.alert.focus { border-left-color: var(--accent); }
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  width: min(460px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px;
+  background: var(--text); color: var(--bg); padding: 12px 16px; border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+}
+.toast .link { color: var(--bg); font-weight: 700; text-decoration: underline; }
 .later summary { cursor: pointer; color: var(--muted); font-weight: 500; padding: 6px 0; }
 .plain-list li { padding: 6px 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .plain-list label { flex-direction: row; align-items: center; margin: 0; font-weight: 400; }

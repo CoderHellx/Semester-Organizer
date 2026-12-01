@@ -2,6 +2,33 @@ import { useState } from "react";
 import type { Semester } from "../lib/db";
 import { archiveSemester, exportAll, importAll, updateSemester, type Backup } from "../lib/store";
 import { getGeminiKey, getGeminiModel, listGeminiModels, setGeminiKey, setGeminiModel } from "../lib/gemini";
+import { useSemesterData } from "../lib/store";
+import { buildIcs } from "../lib/ics";
+
+function saveFile(name: string, content: string, type: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function CalendarExport({ semesterId }: { semesterId: string }) {
+  const data = useSemesterData(semesterId) ?? [];
+  const { ics, count } = buildIcs(data);
+  return (
+    <section className="card">
+      <h3>Add dates to your calendar</h3>
+      <p className="muted small">
+        Downloads an .ics file with every exam, homework and project that has a <strong>real</strong> date ({count} right now). Estimated dates are left out.
+        Open it, or import it in Google Calendar (Settings → Import & export). After adding new dates, download it again.
+      </p>
+      <button className="ghost" disabled={count === 0} onClick={() => saveFile("semester-dates.ics", ics, "text/calendar")}>
+        Download calendar file
+      </button>
+    </section>
+  );
+}
 
 function GeminiSettings() {
   const [saved, setSaved] = useState(getGeminiKey());
@@ -141,6 +168,8 @@ export function Settings({ semester }: { semester: Semester }) {
       </section>
 
       <GeminiSettings />
+
+      <CalendarExport semesterId={semester.id} />
 
       <section className="card">
         <h3>Backup</h3>

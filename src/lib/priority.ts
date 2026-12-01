@@ -151,6 +151,73 @@ export function courseProgress(data: CourseData): { done: number; total: number;
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
+// ---------- catch-up mode ----------
+
+export interface ExamAlert {
+  exam: Graded;
+  data: CourseData;
+  due: Due;
+  days: number;
+  ready: number;
+  total: number;
+}
+
+const ALERT_DAYS = 14;
+
+/** Exams in the next 2 weeks whose topics aren't all done yet, soonest first. */
+export function examAlerts(all: CourseData[], semesterStart: string, now = new Date()): ExamAlert[] {
+  const out: ExamAlert[] = [];
+  for (const data of all) {
+    const weeks = totalWeeks(data.topics);
+    for (const exam of data.graded) {
+      if (exam.done || DOABLE.includes(exam.type) || exam.type === "participation" || !exam.covers.length) continue;
+      const due = dueOf(exam, semesterStart, weeks);
+      if (!due) continue;
+      const days = daysUntil(due.date, now);
+      if (days < 0 || days > ALERT_DAYS) continue;
+      const r = examReadiness(exam, data);
+      if (r.done < r.total) out.push({ exam, data, due, days, ready: r.done, total: r.total });
+    }
+  }
+  return out.sort((a, b) => a.days - b.days);
+}
+
+/**
+ * Catch-up order for one exam: go *wide* before going deep.
+ * First step of every unfinished topic, then the second step of every topic, and so on,
+ * so that even if time runs out you've touched every topic the exam covers.
+ */
+export function catchUpItems(alert: ExamAlert, now = new Date()): NowItem[] {
+  const { data, exam, due } = alert;
+  const nowMs = now.getTime();
+  const items: NowItem[] = [];
+  const topics = data.topics.filter((t) => exam.covers.includes(t.id) && !topicDone(t, data.actions));
+  for (const topic of topics) {
+    const mine = data.actions.filter((a) => a.topicId === topic.id).sort((a, b) => a.idx - b.idx);
+    // "round" = the step's position in its topic, counting steps already done,
+    // so a topic you've already started waits until untouched topics get their first step.
+    mine.forEach((action, round) => {
+      if (action.done) return;
+      const skipped = action.skipUntil !== null && action.skipUntil > nowMs;
+      items.push({
+        kind: "action",
+        id: action.id,
+        course: data.course,
+        title: action.title,
+        context: topic.title,
+        size: topic.size,
+        due,
+        // round first (wide before deep), then topic order
+        score: -(round * 1000 + topic.idx) - (skipped ? 1e6 : 0),
+        skipped,
+        action,
+        topic,
+      });
+    });
+  }
+  return items.sort((a, b) => b.score - a.score);
+}
+
 /** Exam readiness: how many of the topics an exam covers are done. */
 export function examReadiness(exam: Graded, data: CourseData): { done: number; total: number } {
   const covered = data.topics.filter((t) => exam.covers.includes(t.id));
